@@ -156,7 +156,7 @@ const _qp = new URLSearchParams(location.search);
 const BROKERS = _qp.get('broker') ? [_qp.get('broker')] : ['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081'];
 const TOPIC = 'kto-znaet-druga-v2/';
 const APP_VER = 'версия 2';
-const BUILD = '05.12-15:13:35';
+const BUILD = '05.12-15:25:31';
 /* Автообновление: сравниваем свою сборку с version.json на сайте и, если вышла новая, перезагружаем страницу в обход кэша */
 async function checkUpdate(){
   if (BUILD==='dev' || location.protocol==='file:') return false;
@@ -229,14 +229,15 @@ const DEFAULT_QUIZZES = {
     {q:'Что пьёт Катя в образе Лукашенко?', options:['Крамбамбуля','Боровичка','Она не пьёт, а курит','Шампанское','Вино'], correct:3, qimg:IMG_K_LUKA_Q, img:IMG_K_LUKA_A},
     {type:'text', q:'Что держит Катя?', answers:'букет, розы, роза, розочки, цветы, цветок, цветочки, букетик, рози, троянди, троянда, квітки, квіти, квіточки, квітка', answerText:'Букет роз 🌹', qimg:IMG_K_ROSE_Q, img:IMG_K_ROSE_A},
     {type:'order', q:'Расставь истории Кати по порядку: что было раньше?', items:['Вскрыла вены в кустах','Молочная планария','Она подо мной, а её мама надо мной','Подралась с бомжом'], time:40},
-    {q:'Любимая песня Кати?', options:['Насри мне в душу','Лижни розетку на прощание','Плюнь мне в жопу','Наступи мне на горло'], correct:2}
+    {q:'Любимая песня Кати?', options:['Насри мне в душу','Лижни розетку на прощание','Плюнь мне в жопу','Наступи мне на горло'], correct:2},
+    {type:'number', q:'Рекордное количество армейских отжиманий у Кати?', answer:70, unit:'отжиманий'}
   ] }
 };
 const QUIZ_TITLES = { vladik: 'Владик', katya: 'Катя' };
 const QUIZ_SNOW = { vladik: IMG_VLAD_SNOW, katya: IMG_KATYA_SNOW };
 let quizId = 'vladik';
 let quiz = null;
-const QUIZ_VER = 'v14'; // меняется, когда обновляются вопросы по умолчанию
+const QUIZ_VER = 'v15'; // меняется, когда обновляются вопросы по умолчанию
 function loadQuiz(){
   try{ const s = store.get('friendquiz-data-'+quizId+'-'+QUIZ_VER); if(s){ const d=JSON.parse(s); if(d && Array.isArray(d.questions)) return d; } }catch(e){}
   return JSON.parse(JSON.stringify(DEFAULT_QUIZZES[quizId]));
@@ -282,6 +283,7 @@ function renderSetup(){
       <button id="addQ" class="ghost">+ Добавить вопрос</button>
       <button id="addO" class="ghost">+ Вопрос «расставь по порядку»</button>
       <button id="addT" class="ghost">+ Вопрос с ответом текстом</button>
+      <button id="addN" class="ghost">+ Вопрос «кто ближе» (число)</button>
       <button id="exp" class="ghost">⬇ Сохранить вопросы в файл</button>
       <label class="ghost btnlike">⬆ Загрузить из файла<input type="file" id="imp" accept=".json,application/json" hidden></label>
       <button id="reset" class="ghost">Сбросить к примерам</button>
@@ -294,6 +296,7 @@ function renderSetup(){
   $('#addQ').onclick = () => { quiz.questions.push({q:'', options:['','','',''], correct:0}); saveQuiz(); renderQs(); window.scrollTo(0, document.body.scrollHeight); };
   $('#addO').onclick = () => { quiz.questions.push({type:'order', q:'', items:['','','','',''], time:45}); saveQuiz(); renderQs(); window.scrollTo(0, document.body.scrollHeight); };
   $('#addT').onclick = () => { quiz.questions.push({type:'text', q:'', answers:'', answerText:''}); saveQuiz(); renderQs(); window.scrollTo(0, document.body.scrollHeight); };
+  $('#addN').onclick = () => { quiz.questions.push({type:'number', q:'', answer:'', unit:''}); saveQuiz(); renderQs(); window.scrollTo(0, document.body.scrollHeight); };
   $('#reset').onclick = () => { if(confirm('Удалить все свои вопросы и вернуть примеры?')){ quiz = JSON.parse(JSON.stringify(DEFAULT_QUIZZES[quizId])); saveQuiz(); renderSetup(); } };
   $('#exp').onclick = () => {
     const a = document.createElement('a');
@@ -315,6 +318,8 @@ function renderSetup(){
     const t = e.target, i = +t.dataset.i;
     if (t.classList.contains('qtext')) quiz.questions[i].q = t.value;
     else if (t.classList.contains('otext')) quiz.questions[i].options[+t.dataset.j] = t.value;
+    else if (t.classList.contains('ntext')) quiz.questions[i].answer = t.value;
+    else if (t.classList.contains('utext')) quiz.questions[i].unit = t.value;
     else if (t.classList.contains('atext')) quiz.questions[i].answers = t.value;
     else if (t.classList.contains('ashow')) quiz.questions[i].answerText = t.value;
     else if (t.classList.contains('itext')) quiz.questions[i].items[+t.dataset.j] = t.value;
@@ -342,6 +347,15 @@ function renderQs(){
   const imgRows = (q,i) => [['qimg','Фото к вопросу'],['img','Фото к правильному ответу']].map(([k,l])=>`<div class="imgrow">${q[k] ? `<img class="thumb" src="${q[k]}" alt=""><button class="ghost" data-delimg="${i}" data-k="${k}">Убрать</button>` : ''}
         <label class="ghost btnlike">📷 ${q[k]?'Заменить: ':''}${l}<input type="file" accept="image/*" data-img="${i}" data-k="${k}" hidden></label></div>`).join('');
   $('#qs').innerHTML = quiz.questions.map((q,i) => {
+    if (q.type==='number'){
+      return `<div class="card">
+      <div class="qhead"><b>Вопрос ${i+1} · кто ближе (число)</b><span>
+        <button class="mini" data-up="${i}" title="Выше">↑</button><button class="mini" data-del="${i}" title="Удалить">✕</button></span></div>
+      <input type="text" class="qtext" data-i="${i}" value="${esc(q.q)}" placeholder="Текст вопроса">
+      <label class="f">Правильное число<input type="text" inputmode="decimal" class="ntext" data-i="${i}" value="${esc(q.answer??'')}" placeholder="70"></label>
+      <label class="f">Что дописать после числа на экране (необязательно)<input type="text" class="utext" data-i="${i}" value="${esc(q.unit||'')}" placeholder="отжиманий"></label>
+      ${imgRows(q,i)}</div>`;
+    }
     if (q.type==='text'){
       return `<div class="card">
       <div class="qhead"><b>Вопрос ${i+1} · ответ текстом</b><span>
@@ -406,6 +420,14 @@ function buildQuestions(){
   const out = [];
   for (let i=0;i<quiz.questions.length;i++){
     const q = quiz.questions[i];
+    if (q.type==='number'){
+      const qt = String(q.q||'').trim(), ans = parseFloat(String(q.answer??'').replace(',', '.'));
+      if (!qt && !Number.isFinite(ans)) continue;
+      if (!qt){ toast(`В вопросе ${i+1} нет текста`); return null; }
+      if (!Number.isFinite(ans)){ toast(`В вопросе ${i+1} впиши правильное число`); return null; }
+      out.push({type:'number', q:qt, answer:ans, unit:String(q.unit||'').trim(), img:okImg(q.img), qimg:okImg(q.qimg), time:(+q.time > 0 ? Math.min(180, Math.max(5, +q.time)) : 25)});
+      continue;
+    }
     if (q.type==='text'){
       const qt = String(q.q||'').trim();
       const acc = String(q.answers||'').split(/[,;\n]/).map(x=>x.trim()).filter(Boolean);
@@ -525,7 +547,11 @@ function onPlayerMsg(conn, d){
     let p = null; for (const x of players.values()) if (x.conn===conn) p = x;
     if (!p || G.phase!=='question' || d.qi!==G.qi || G.answers.has(p.pid)) return;
     const q = G.qs[G.qi], t = Date.now()-G.qStart;
-    if (q.type==='text'){
+    if (q.type==='number'){
+      const num = Number(d.num);
+      if (!Number.isFinite(num) || Math.abs(num) > 1e9) return;
+      G.answers.set(p.pid, {num, t});
+    } else if (q.type==='text'){
       const txt = String(d.text||'').trim().slice(0,60);
       if (!txt) return;
       G.answers.set(p.pid, {text:txt, ok:textMatches(txt, q.accepted), t});
@@ -551,16 +577,24 @@ function stateFor(p){
   if (G.phase==='question'){
     const q = G.qs[G.qi];
     s.q = q.q; s.qtype = q.type||'choice'; s.opts = q.opts; s.items = q.items; s.remain = Math.max(0, G.qStart + G.curTime*1000 - Date.now());
-    s.answered = G.answers.has(p.pid) ? ((q.type==='order'||q.type==='text') ? 'done' : G.answers.get(p.pid).choice) : null;
+    s.answered = G.answers.has(p.pid) ? (q.type==='choice'||!q.type ? G.answers.get(p.pid).choice : 'done') : null;
   }
   if (G.phase==='reveal' || G.phase==='scores' || G.phase==='final'){
     s.correct = p.lastCorrect; s.gained = p.gained; s.rank = rankOf(p); s.count = players.size;
     if (G.qi>=0 && G.qi<G.qs.length){
       const q=G.qs[G.qi];
       if (q.type==='text') s.rightText = q.answerText;
+      else if (q.type==='number'){
+        s.rightText = fmtNum(q.answer) + (q.unit ? ' ' + q.unit : '');
+        const a = G.answers.get(p.pid);
+        if (a){
+          s.mine = `Твой ответ: ${fmtNum(a.num)} · разница ${fmtNum(Math.abs(a.num-q.answer))}`;
+          if (p.lastCorrect===false && p.gained>0) s.partial = 'Близко, но кто-то был ближе';
+        }
+      }
       else if (q.type==='order'){
         s.rightText = [...q.items].sort((a,b)=>a.j-b.j).map(x=>x.t).join(' → ');
-        if (p.lastCorrect===false && p.gained>0) s.partial = `${p.lastK} из ${q.items.length}`;
+        if (p.lastCorrect===false && p.gained>0) s.partial = `На своём месте: ${p.lastK} из ${q.items.length}`;
       } else s.rightText = (q.opts.find(o=>o.j===q.correct)||{}).t;
     }
   }
@@ -617,7 +651,14 @@ function nextQuestion(){
     if (r <= 0) endQuestion();
   }, 200);
 }
+function fmtNum(n){ return (Math.round(n*100)/100).toLocaleString('ru-RU'); }
 function optsHtml(q, reveal){
+  if (q.type==='number'){
+    if (!reveal) return `<div class="textq">🔢 Пишите число на телефоне — кто ближе, тот и выиграл</div>`;
+    const list = [...players.values()].filter(p=>G.answers.has(p.pid)).map(p=>({p, a:G.answers.get(p.pid)})).sort((x,y)=>Math.abs(x.a.num-q.answer)-Math.abs(y.a.num-q.answer));
+    return `<div class="textq rev"><div class="atitle">${esc(fmtNum(q.answer))}${q.unit?' '+esc(q.unit):''}</div>
+      <div class="chips">${list.map(({p,a})=>`<span class="chip tchip ${p.lastCorrect?'okc':''}">${p.lastCorrect?'🏆 ':''}${esc(p.name)}: ${esc(fmtNum(a.num))}</span>`).join('') || '<span class="note">Никто не ответил</span>'}</div></div>`;
+  }
   if (q.type==='text'){
     if (!reveal) return `<div class="textq">✍️ Пишите ответ на телефоне</div>`;
     const list = [...players.values()].filter(p=>G.answers.has(p.pid));
@@ -651,16 +692,22 @@ function endQuestion(){
   if (!G || G.phase!=='question') return;
   clearInterval(G.timer);
   const q = G.qs[G.qi];
+  if (q.type==='number') G.minDiff = Math.min(...[...G.answers.values()].map(a => Math.abs(a.num - q.answer)));
   players.forEach(p => {
     const a = G.answers.get(p.pid);
     let frac = 0, ok = false;
     if (a){
-      if (q.type==='text'){ ok = !!a.ok; frac = ok ? 1 : 0; }
+      if (q.type==='number'){
+        const diff = Math.abs(a.num - q.answer);
+        ok = diff === G.minDiff;
+        frac = ok ? 1 : 0.6 * Math.max(0, 1 - diff / Math.max(1, Math.abs(q.answer)));
+      }
+      else if (q.type==='text'){ ok = !!a.ok; frac = ok ? 1 : 0; }
       else if (q.type==='order'){ const k = a.order.filter((x,i)=>x===i).length; p.lastK = k; frac = k/q.items.length; ok = k===q.items.length; }
       else { ok = a.choice===q.correct; frac = ok ? 1 : 0; }
     }
     p.lastChoice = a && a.choice!==undefined ? a.choice : null;
-    p.gained = frac>0 ? Math.round((500 + 500*Math.max(0, 1 - a.t/(G.curTime*1000))) * frac) : 0;
+    p.gained = frac>0 ? Math.round((q.type==='number' ? 1000 : 500 + 500*Math.max(0, 1 - a.t/(G.curTime*1000))) * frac) : 0;
     p.score += p.gained;
     p.lastCorrect = a ? ok : null;
   });
@@ -669,7 +716,7 @@ function endQuestion(){
 function renderReveal(){
   const q = G.qs[G.qi];
   const right = [...players.values()].filter(p=>p.lastCorrect).sort((a,b)=>G.answers.get(a.pid).t-G.answers.get(b.pid).t);
-  const who = right.length ? `Правильно: ${right.map((p,i)=>esc(p.name)+(i===0?' ⚡':'')).join(', ')}` : 'Никто не угадал 😅';
+  const who = right.length ? `${q.type==='number' ? 'Ближе всех' : 'Правильно'}: ${right.map((p,i)=>esc(p.name)+(i===0?' ⚡':'')).join(', ')}` : 'Никто не угадал 😅';
   app.innerHTML = `<div class="host fit">
     <div class="top"><span>Вопрос ${G.qi+1} из ${G.qs.length}</span><span>Правильный ответ</span></div>
     <div class="qtitle">${esc(q.q)}</div>
@@ -789,6 +836,25 @@ function renderPlayer(){
   const head = `<div class="ptop"><span>${esc(s.name)}</span><span>${s.score} очк.</span></div>`;
   if (s.phase==='lobby'){
     phoneScreen(`${head}<div class="res none"><div class="em">👀</div><h2>Ты в игре!</h2><p>Смотри на телевизор — скоро начнём.</p></div>`);
+  } else if (s.phase==='question' && s.qtype==='number' && s.answered==null){
+    const deadline = Date.now() + s.remain;
+    phoneScreen(`<div class="ptop"><span>Вопрос ${s.qi+1}/${s.total}</span><span id="ptime">${Math.ceil(s.remain/1000)}</span></div>
+      <div class="pq">${esc(s.q)}</div>
+      <div class="res none" style="flex:0;padding:18px;gap:14px">
+        <div class="hint">Напиши число — выиграет тот, кто ближе всех</div>
+        <input id="nans" class="tinput" type="number" inputmode="decimal" autocomplete="off" placeholder="Число">
+        <button class="big alt" id="nsend" style="width:100%">Отправить</button></div>`);
+    const send = () => {
+      const v = parseFloat(String($('#nans').value).replace(',', '.'));
+      if (!Number.isFinite(v)) return;
+      sendToHost({type:'answer', qi:s.qi, num:v});
+      s.answered = 'done'; renderPlayer();
+      if (navigator.vibrate) navigator.vibrate(30);
+    };
+    $('#nsend').onclick = send;
+    $('#nans').onkeydown = e => { if (e.key==='Enter') send(); };
+    $('#nans').focus();
+    P.tick = setInterval(() => { const r=deadline-Date.now(); const el=$('#ptime'); if(el) el.textContent=Math.max(0,Math.ceil(r/1000)); if(r<=0){ clearInterval(P.tick); const b=$('#nsend'); if(b) b.disabled=true; } }, 250);
   } else if (s.phase==='question' && s.qtype==='text' && s.answered==null){
     const deadline = Date.now() + s.remain;
     phoneScreen(`<div class="ptop"><span>Вопрос ${s.qi+1}/${s.total}</span><span id="ptime">${Math.ceil(s.remain/1000)}</span></div>
@@ -859,7 +925,7 @@ function renderPlayer(){
     const em = s.correct===true ? '🎉' : s.partial ? '🤏' : s.correct===false ? '❌' : '⏰';
     const t = s.correct===true ? `Верно! +${s.gained}` : s.partial ? `Почти! +${s.gained}` : s.correct===false ? 'Мимо!' : 'Не успел(а)';
     phoneScreen(`${head}<div class="res ${cls}"><div class="em">${em}</div><h2>${t}</h2>
-      ${s.partial ? `<p>На своём месте: ${esc(s.partial)}</p>` : ''}
+      ${s.partial ? `<p>${esc(s.partial)}</p>` : ''}${s.mine ? `<p>${esc(s.mine)}</p>` : ''}
       ${s.correct!==true && s.rightText ? `<p>Правильно: ${esc(s.rightText)}</p>` : ''}
       <p>Ты на <b>${s.rank}</b> месте из ${s.count}</p></div>`);
     if (navigator.vibrate) navigator.vibrate(s.correct ? [40,60,40] : 200);
