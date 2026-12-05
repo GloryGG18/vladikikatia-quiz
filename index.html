@@ -101,6 +101,7 @@ label.f{display:grid;gap:6px;font-size:14px}
 .pod .ps{font-size:clamp(14px,1.6vw,28px);opacity:.85;margin-bottom:1vh}
 .confetti{position:fixed;top:-5vh;font-size:3vw;animation:fall linear forwards;pointer-events:none;z-index:5}
 @keyframes fall{to{transform:translateY(115vh) rotate(720deg)}}
+.ver{position:fixed;left:10px;bottom:8px;font-size:12px;opacity:.45;z-index:6;pointer-events:none}
 .fs{position:fixed;right:10px;bottom:10px;opacity:.45;z-index:6}
 .note{font-size:clamp(12px,1.2vw,18px);opacity:.8;max-width:60ch}
 /* phone */
@@ -126,6 +127,7 @@ label.f{display:grid;gap:6px;font-size:14px}
 </head>
 <body>
 <div id="app"></div>
+<div class="ver" id="ver"></div>
 <script>
 "use strict";
 const $ = s => document.querySelector(s);
@@ -147,6 +149,7 @@ function toast(msg){
 const _qp = new URLSearchParams(location.search);
 const BROKERS = _qp.get('broker') ? [_qp.get('broker')] : ['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081'];
 const TOPIC = 'kto-znaet-druga-v2/';
+const APP_VER = 'версия 2';
 const rnd = () => Math.random().toString(36).slice(2,10);
 function peerReady(){
   if (typeof mqtt === 'undefined'){
@@ -815,6 +818,7 @@ function renderPlayer(){
   }
 }
 /* ============ ЗАПУСК ============ */
+$('#ver').textContent = APP_VER;
 const params = new URLSearchParams(location.search);
 if (params.has('join')) startPlayer((params.get('join')||'').toUpperCase());
 else renderHome();
