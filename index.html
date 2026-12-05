@@ -194,13 +194,14 @@ const DEFAULT_QUIZZES = {
     {q:'Любимый овощ Кати?', options:['Огурец','Тыква','Картошка','Болгарский перец'], correct:1, img:IMG_PUMPKIN},
     {q:'Что держит Катя?', options:['Помаду','Флешку','Вейп','Ручку'], correct:2, qimg:IMG_K_HOLD_Q, img:IMG_K_HOLD_A},
     {q:'Что пьёт Катя в образе Лукашенко?', options:['Крамбамбуля','Боровичка','Она не пьёт, а курит','Шампанское','Вино'], correct:3, qimg:IMG_K_LUKA_Q, img:IMG_K_LUKA_A},
-    {type:'text', q:'Что держит Катя?', answers:'букет, розы, роза, розочки, цветы, цветок, цветочки, букетик, рози, троянди, троянда, квітки, квіти, квіточки, квітка', answerText:'Букет роз 🌹', qimg:IMG_K_ROSE_Q, img:IMG_K_ROSE_A}
+    {type:'text', q:'Что держит Катя?', answers:'букет, розы, роза, розочки, цветы, цветок, цветочки, букетик, рози, троянди, троянда, квітки, квіти, квіточки, квітка', answerText:'Букет роз 🌹', qimg:IMG_K_ROSE_Q, img:IMG_K_ROSE_A},
+    {type:'order', q:'Расставь истории Кати по порядку: что было раньше?', items:['Вскрыла вены в кустах','Молочная планария','Она подо мной, а её мама надо мной','Подралась с бомжом'], time:40}
   ] }
 };
 const QUIZ_TITLES = { vladik: 'Владик', katya: 'Катя' };
 let quizId = 'vladik';
 let quiz = null;
-const QUIZ_VER = 'v10'; // меняется, когда обновляются вопросы по умолчанию
+const QUIZ_VER = 'v11'; // меняется, когда обновляются вопросы по умолчанию
 function loadQuiz(){
   try{ const s = store.get('friendquiz-data-'+quizId+'-'+QUIZ_VER); if(s){ const d=JSON.parse(s); if(d && Array.isArray(d.questions)) return d; } }catch(e){}
   return JSON.parse(JSON.stringify(DEFAULT_QUIZZES[quizId]));
