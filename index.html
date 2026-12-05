@@ -156,6 +156,28 @@ const _qp = new URLSearchParams(location.search);
 const BROKERS = _qp.get('broker') ? [_qp.get('broker')] : ['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081'];
 const TOPIC = 'kto-znaet-druga-v2/';
 const APP_VER = 'версия 2';
+const BUILD = '05.12-15:13:35';
+/* Автообновление: сравниваем свою сборку с version.json на сайте и, если вышла новая, перезагружаем страницу в обход кэша */
+async function checkUpdate(){
+  if (BUILD==='dev' || location.protocol==='file:') return false;
+  try{
+    const r = await fetch('version.json?t=' + Date.now(), {cache:'no-store'});
+    if (!r.ok) return false;
+    const {build} = await r.json();
+    if (!build || build===BUILD) return false;
+    const u = new URL(location.href);
+    if (u.searchParams.get('_v')===build) return false; // уже пробовали — не зацикливаемся
+    u.searchParams.set('_v', build);
+    location.replace(u.toString());
+    return true;
+  }catch(e){ return false; }
+}
+// проверяем раз в минуту, но только когда никто не играет: ведущий без игроков, игрок ещё не вошёл
+setInterval(() => {
+  const hostIdle = !G || (G.phase==='lobby' && players.size===0);
+  const playerIdle = !P.state;
+  if (hostIdle && playerIdle) checkUpdate();
+}, 60000);
 const rnd = () => Math.random().toString(36).slice(2,10);
 function peerReady(){
   if (typeof mqtt === 'undefined'){
@@ -848,7 +870,8 @@ function renderPlayer(){
   }
 }
 /* ============ ЗАПУСК ============ */
-$('#ver').textContent = APP_VER;
+$('#ver').textContent = APP_VER + (BUILD!=='dev' ? ' · ' + BUILD : '');
+checkUpdate();
 const params = new URLSearchParams(location.search);
 if (params.has('join')) startPlayer((params.get('join')||'').toUpperCase());
 else renderHome();
