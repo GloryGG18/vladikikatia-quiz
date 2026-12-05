@@ -183,7 +183,8 @@ const DEFAULT_QUIZ = {
     {q:'Где сидит Владик?', options:['На лавочке','На остановке','В подъезде','В кустах'], correct:3, qimg:IMG_SIT_Q, img:IMG_SIT_A},
     {q:'Как звали первого персонажа Владика в ДнД?', options:['Плюх Мухожуй','Плюх Жопойжуй','Плюх Червежуй','Плюх Мухоед'], correct:0},
     {type:'order', q:'Расставь истории Владика по порядку: что было раньше?', items:['Спалил сарай','Штраф за стулья','Сееекс сеекс','Ссора со строителями','Прайм у Насти дома'], time:45},
-    {q:'А теперь что держит Владик?', options:['Бутылку пива','Богомола','Кота','Собаку'], correct:2, qimg:IMG_CAT_Q, img:IMG_CAT_A}
+    {q:'А теперь что держит Владик?', options:['Бутылку пива','Богомола','Кота','Собаку'], correct:2, qimg:IMG_CAT_Q, img:IMG_CAT_A},
+    {type:'text', q:'Что лежало в мишке у старика в анекдоте Владика?', answers:'чурончики, чурончікі, чурончик, чурончік, чурончиков, чурончіки', answerText:'Чурончики 🧸'}
   ]
 };
 const DEFAULT_QUIZZES = {
@@ -199,7 +200,7 @@ const DEFAULT_QUIZZES = {
 const QUIZ_TITLES = { vladik: 'Владик', katya: 'Катя' };
 let quizId = 'vladik';
 let quiz = null;
-const QUIZ_VER = 'v9'; // меняется, когда обновляются вопросы по умолчанию
+const QUIZ_VER = 'v10'; // меняется, когда обновляются вопросы по умолчанию
 function loadQuiz(){
   try{ const s = store.get('friendquiz-data-'+quizId+'-'+QUIZ_VER); if(s){ const d=JSON.parse(s); if(d && Array.isArray(d.questions)) return d; } }catch(e){}
   return JSON.parse(JSON.stringify(DEFAULT_QUIZZES[quizId]));
