@@ -163,13 +163,19 @@ const DEFAULT_QUIZ = {
     {q:'А теперь что держит Владик?', options:['Бутылку пива','Богомола','Кота','Собаку'], correct:2, qimg:IMG_CAT_Q, img:IMG_CAT_A}
   ]
 };
+const DEFAULT_QUIZZES = {
+  vladik: DEFAULT_QUIZ,
+  katya: { friend: 'Катю', time: 20, questions: [ {q:'', options:['','','',''], correct:0} ] }
+};
+const QUIZ_TITLES = { vladik: 'Владик', katya: 'Катя' };
+let quizId = 'vladik';
 let quiz = null;
-const QUIZ_VER = 'v3'; // меняется, когда обновляются вопросы по умолчанию
+const QUIZ_VER = 'v4'; // меняется, когда обновляются вопросы по умолчанию
 function loadQuiz(){
-  try{ const s = store.get('friendquiz-data-'+QUIZ_VER); if(s){ const d=JSON.parse(s); if(d && Array.isArray(d.questions)) return d; } }catch(e){}
-  return JSON.parse(JSON.stringify(DEFAULT_QUIZ));
+  try{ const s = store.get('friendquiz-data-'+quizId+'-'+QUIZ_VER); if(s){ const d=JSON.parse(s); if(d && Array.isArray(d.questions)) return d; } }catch(e){}
+  return JSON.parse(JSON.stringify(DEFAULT_QUIZZES[quizId]));
 }
-function saveQuiz(){ store.set('friendquiz-data-'+QUIZ_VER, JSON.stringify(quiz)); }
+function saveQuiz(){ store.set('friendquiz-data-'+quizId+'-'+QUIZ_VER, JSON.stringify(quiz)); }
 
 /* ============ СТАРТ ============ */
 
@@ -180,18 +186,29 @@ function renderHome(){
       <button class="big" id="hostBtn">📺 Я ведущий (телевизор)</button>
       <button class="big alt" id="playBtn">📱 Я игрок</button>
     </div></div>`;
-  $('#hostBtn').onclick = renderSetup;
+  $('#hostBtn').onclick = renderPick;
   $('#playBtn').onclick = () => startPlayer('');
+}
+
+/* ============ ВЫБОР КВИЗА ============ */
+function renderPick(){
+  app.innerHTML = `<div class="center">
+    <h1 class="logo">Какой квиз играем?</h1>
+    <div class="row">${Object.keys(DEFAULT_QUIZZES).map((id,k)=>`<button class="big ${k%2?'alt':''}" data-q="${id}">Кто лучше знает ${esc(DEFAULT_QUIZZES[id].friend)}?</button>`).join('')}</div>
+    <button class="ghost" id="home">← Назад</button></div>`;
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { quizId = b.dataset.q; quiz = null; renderSetup(); });
+  $('#home').onclick = renderHome;
 }
 
 /* ============ НАСТРОЙКА ВОПРОСОВ ============ */
 function renderSetup(){
   quiz = quiz || loadQuiz();
   app.innerHTML = `<div class="setup">
-    <h1>Настройка квиза</h1>
+    <button class="ghost" id="toPick">← Другой квиз</button>
+    <h1>Квиз: ${esc(QUIZ_TITLES[quizId]||'')}</h1>
     <p class="hint">Впиши вопросы и варианты, отметь верный. Всё сохраняется автоматически в этом браузере. Пустые варианты (3-й и 4-й) просто не покажутся.</p>
     <div class="card">
-      <label class="f">Про кого квиз (имя друга)<input type="text" id="friend" maxlength="30" value="${esc(quiz.friend)}"></label>
+      <label class="f">Имя для заголовка «Кто лучше знает …?» (Владика, Катю)<input type="text" id="friend" maxlength="30" value="${esc(quiz.friend)}"></label>
       <label class="f">Секунд на ответ<input type="number" id="time" min="5" max="120" value="${Number(quiz.time)||20}"></label>
     </div>
     <div id="qs"></div>
@@ -204,11 +221,12 @@ function renderSetup(){
     </div>
     <div class="sticky"><button class="big" id="go">Начать игру →</button></div>
   </div>`;
+  $('#toPick').onclick = renderPick;
   $('#friend').oninput = e => { quiz.friend = e.target.value; saveQuiz(); };
   $('#time').oninput = e => { quiz.time = Math.min(120, Math.max(5, parseInt(e.target.value)||20)); saveQuiz(); };
   $('#addQ').onclick = () => { quiz.questions.push({q:'', options:['','','',''], correct:0}); saveQuiz(); renderQs(); window.scrollTo(0, document.body.scrollHeight); };
   $('#addO').onclick = () => { quiz.questions.push({type:'order', q:'', items:['','','','',''], time:45}); saveQuiz(); renderQs(); window.scrollTo(0, document.body.scrollHeight); };
-  $('#reset').onclick = () => { if(confirm('Удалить все свои вопросы и вернуть примеры?')){ quiz = JSON.parse(JSON.stringify(DEFAULT_QUIZ)); saveQuiz(); renderSetup(); } };
+  $('#reset').onclick = () => { if(confirm('Удалить все свои вопросы и вернуть примеры?')){ quiz = JSON.parse(JSON.stringify(DEFAULT_QUIZZES[quizId])); saveQuiz(); renderSetup(); } };
   $('#exp').onclick = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(quiz,null,2)],{type:'application/json'}));
