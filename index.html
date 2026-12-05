@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Кто лучше знает друга?</title>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <style>
 *{box-sizing:border-box}
@@ -134,7 +134,6 @@ const COLORS = ['#e21b3c','#1368ce','#d89e00','#26890c','#864cbf'];
 const COL5 = ['#e21b3c','#1368ce','#d89e00','#26890c','#864cbf'];
 const LET = ['A','B','C','D','E'];
 const SHAPES = ['▲','◆','●','■','★'];
-const PREFIX = 'kto-znaet-druga-v1-';
 const app = $('#app');
 const store = {
   get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
@@ -144,8 +143,13 @@ function toast(msg){
   const t=document.createElement('div'); t.className='toast'; t.textContent=msg;
   document.body.appendChild(t); setTimeout(()=>t.remove(),3500);
 }
+/* Связь идёт через публичный MQTT-сервер (работает в любой сети, без прямого соединения) */
+const _qp = new URLSearchParams(location.search);
+const BROKERS = _qp.get('broker') ? [_qp.get('broker')] : ['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081'];
+const TOPIC = 'kto-znaet-druga-v2/';
+const rnd = () => Math.random().toString(36).slice(2,10);
 function peerReady(){
-  if (typeof Peer === 'undefined'){
+  if (typeof mqtt === 'undefined'){
     app.innerHTML = `<div class="center"><h2>Не удалось загрузить модуль связи</h2><p>Проверь интернет и обнови страницу.</p></div>`;
     return false;
   }
@@ -395,13 +399,13 @@ function buildQuestions(){
 }
 
 /* ============ ВЕДУЩИЙ (ТЕЛЕВИЗОР) ============ */
-let peer = null, code = '', players = new Map(), G = null;
+let code = '', players = new Map(), G = null;
 
 function startHost(qs){
   if (!peerReady()) return;
   G = {phase:'lobby', qi:-1, qs, time:Math.min(120,Math.max(5,+quiz.time||20)), friend:(quiz.friend||'друга').trim(), answers:new Map(), online:false};
   players = new Map();
-  openPeer();
+  openNet();
   renderLobby();
   document.onkeydown = e => {
     if (['Space','Enter','ArrowRight','NumpadEnter'].includes(e.code) && e.target.tagName!=='INPUT'){
@@ -410,23 +414,43 @@ function startHost(qs){
   };
 }
 function genCode(){ const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s=''; for(let i=0;i<5;i++) s+=A[Math.floor(Math.random()*A.length)]; return s; }
-function joinUrl(){ return location.href.split(/[?#]/)[0] + '?join=' + code; }
-function openPeer(){
-  if (peer){ try{ peer.destroy(); }catch(e){} }
-  code = genCode();
-  G.online = false;
-  peer = new Peer(PREFIX + code.toLowerCase());
-  peer.on('open', () => { G.online = true; if (G.phase==='lobby') renderLobby(); });
-  peer.on('connection', conn => {
-    conn.on('data', d => onPlayerMsg(conn, d));
-    conn.on('close', () => { for (const p of players.values()) if (p.conn===conn){ p.online=false; } refreshHost(); });
-    conn.on('error', () => {});
+function joinUrl(){ return location.href.split(/[?#]/)[0] + '?join=' + code + (G && G.broker ? '&b=' + G.broker : '') + (_qp.get('broker') ? '&broker=' + encodeURIComponent(_qp.get('broker')) : ''); }
+const TH = x => TOPIC + code + '/' + x;
+function openNet(){
+  code = genCode(); G.conns = new Map();
+  connectBroker(0);
+}
+function closeNet(){
+  if (!G || !G.client) return;
+  try{ G.client.publish(TH('host'), JSON.stringify({alive:false}), {retain:true}); G.client.end(false); }catch(e){}
+}
+function connectBroker(i){
+  if (G.client){ try{ G.client.end(true); }catch(e){} }
+  G.online = false; G.broker = i;
+  const c = mqtt.connect(BROKERS[i], {clientId:'h_'+code+'_'+rnd(), clean:true, reconnectPeriod:2000, connectTimeout:8000, keepalive:20,
+    will:{topic:TH('host'), payload:JSON.stringify({alive:false}), retain:true, qos:1}});
+  G.client = c;
+  const failT = setTimeout(() => { if (!G.online && G.client===c && i+1 < BROKERS.length) connectBroker(i+1); }, 9000);
+  c.on('connect', () => {
+    clearTimeout(failT);
+    c.subscribe(TH('h'), {qos:1});
+    c.publish(TH('host'), JSON.stringify({alive:true}), {retain:true, qos:1});
+    if (!G.online){ G.online = true; if (G.phase==='lobby') renderLobby(); }
+    players.forEach(sendState);
   });
-  peer.on('disconnected', () => { setTimeout(()=>{ try{ if(!peer.destroyed) peer.reconnect(); }catch(e){} }, 1000); });
-  peer.on('error', err => {
-    if (err.type==='unavailable-id'){ openPeer(); return; }
-    if (['network','server-error','socket-error','socket-closed'].includes(err.type)) toast('Проблема со связью, переподключаемся…');
+  c.on('message', (t, buf) => {
+    let d; try{ d = JSON.parse(buf.toString()); }catch(e){ return; }
+    if (!d || typeof d!=='object') return;
+    const pid = String(d.pid||'').slice(0,40); if (!pid) return;
+    if (d.type==='bye'){ const p = players.get(pid); if (p){ p.online = false; refreshHost(); } return; }
+    let conn = G.conns.get(pid);
+    if (!conn){
+      conn = {open:true, send: m => { if (c.connected) c.publish(TH('p/'+pid), JSON.stringify(m), {qos:1}); }};
+      G.conns.set(pid, conn);
+    }
+    onPlayerMsg(conn, d);
   });
+  c.on('offline', () => toast('Проблема со связью, переподключаемся…'));
 }
 function onPlayerMsg(conn, d){
   if (!d || typeof d!=='object') return;
@@ -521,7 +545,7 @@ function renderLobby(){
       <button class="big" id="next" ${list.length?'':'disabled'}>Начать (${list.length}) →</button>
     </div>${fsBtn()}</div>`;
   $('#next').onclick = nextQuestion;
-  $('#back').onclick = () => { if (!players.size || confirm('Вернуться к вопросам? Игроки отключатся.')){ try{peer.destroy();}catch(e){} G=null; document.onkeydown=null; renderSetup(); } };
+  $('#back').onclick = () => { if (!players.size || confirm('Вернуться к вопросам? Игроки отключатся.')){ closeNet(); G=null; document.onkeydown=null; renderSetup(); } };
 }
 
 function nextQuestion(){
@@ -636,11 +660,11 @@ function showFinal(){
     document.body.appendChild(c); setTimeout(()=>c.remove(), 9000);
   }
   $('#next').onclick = () => { players.forEach(p=>{p.score=0;p.gained=0;p.lastCorrect=null;}); G.qi=-1; G.phase='lobby'; broadcast(); renderLobby(); };
-  $('#edit').onclick = () => { if (confirm('Перейти к редактированию? Игроки отключатся.')){ try{peer.destroy();}catch(e){} G=null; document.onkeydown=null; renderSetup(); } };
+  $('#edit').onclick = () => { if (confirm('Перейти к редактированию? Игроки отключатся.')){ closeNet(); G=null; document.onkeydown=null; renderSetup(); } };
 }
 
 /* ============ ИГРОК (ТЕЛЕФОН) ============ */
-const P = {peer:null, conn:null, code:'', name:'', pid:'', state:null, ever:false, retryT:null, tick:null, shownKey:''};
+const P = {client:null, broker:0, code:'', name:'', pid:'', state:null, ever:false, retryT:null, tick:null, shownKey:''};
 function startPlayer(c){
   P.pid = store.get('friendquiz-pid') || ('p' + Math.random().toString(36).slice(2) + Date.now().toString(36));
   store.set('friendquiz-pid', P.pid);
@@ -661,6 +685,7 @@ function renderJoin(c, err){
     if (!nv) return $('.err').textContent = 'Напиши своё имя';
     P.code = cv; P.name = nv; store.set('friendquiz-name', nv); P.ever = false;
     if (!peerReady()) return;
+    P.broker = Math.min(BROKERS.length-1, Math.max(0, parseInt(_qp.get('b'))||0));
     connect();
   };
   $('#joinBtn').onclick = go;
@@ -669,37 +694,39 @@ function renderJoin(c, err){
   (c ? $('#name') : $('#code')).focus();
 }
 function phoneScreen(html){ app.innerHTML = `<div class="phone">${html}</div>`; }
+const TP = x => TOPIC + P.code + '/' + x;
+function sendToHost(m){ if (P.client && P.client.connected) P.client.publish(TP('h'), JSON.stringify({...m, pid:P.pid}), {qos:1}); }
 function connect(){
   clearTimeout(P.retryT);
   if (!P.ever) phoneScreen('<div class="res none"><div class="spinner"></div><p>Подключаемся…</p></div>');
-  if (!P.peer || P.peer.destroyed){
-    P.peer = new Peer();
-    P.peer.on('error', e => {
-      if (e.type==='peer-unavailable' && !P.ever){ try{P.peer.destroy();}catch(x){} P.peer=null; renderJoin(P.code, 'Игра с таким кодом не найдена. Проверь код на телевизоре.'); }
-      else retrySoon();
-    });
-    P.peer.on('disconnected', () => { try{ if(!P.peer.destroyed) P.peer.reconnect(); }catch(x){} });
-  }
-  const doConn = () => {
-    const c = P.peer.connect(PREFIX + P.code.toLowerCase(), {reliable:true});
-    P.conn = c;
-    c.on('open', () => { hideBanner(); c.send({type:'join', pid:P.pid, name:P.name}); });
-    c.on('data', d => { if (d && d.type==='state'){ P.ever = true; P.state = d; hideBanner(); renderPlayer(); } });
-    c.on('close', () => { if (P.conn===c) retrySoon(); });
-    c.on('error', () => { if (P.conn===c) retrySoon(); });
+  if (P.client){ try{ P.client.end(true); }catch(e){} }
+  const c = mqtt.connect(BROKERS[P.broker], {clientId:'p_'+P.pid.slice(0,20)+'_'+rnd(), clean:true, reconnectPeriod:2000, connectTimeout:8000, keepalive:20,
+    will:{topic:TP('h'), payload:JSON.stringify({type:'bye', pid:P.pid}), qos:1}});
+  P.client = c; P.found = false;
+  const tryNext = () => {
+    if (P.client!==c || P.found || P.ever) return;
+    if (P.broker+1 < BROKERS.length){ P.broker++; connect(); }
+    else { try{ c.end(true); }catch(e){} P.client = null; P.broker = 0; renderJoin(P.code, 'Игра с таким кодом не найдена. Проверь код на телевизоре.'); }
   };
-  if (P.peer.open) doConn(); else P.peer.once('open', doConn);
+  P.retryT = setTimeout(tryNext, 10000);
+  c.on('connect', () => {
+    hideBanner();
+    c.subscribe([TP('p/'+P.pid), TP('host')], {qos:1}, () => sendToHost({type:'join', name:P.name}));
+    clearTimeout(P.retryT); P.retryT = setTimeout(tryNext, 6000);
+  });
+  c.on('message', (t, buf) => {
+    if (P.client!==c) return;
+    let d; try{ d = JSON.parse(buf.toString()); }catch(e){ return; }
+    if (!d || typeof d!=='object') return;
+    if (t===TP('host')){ if (d.alive){ if (!P.found){ P.found = true; sendToHost({type:'join', name:P.name}); } } else if (P.ever) showBanner('Ведущий отключился, ждём…'); return; }
+    if (d.type==='state'){ P.found = true; P.ever = true; P.state = d; hideBanner(); renderPlayer(); }
+  });
+  c.on('offline', () => { if (P.ever) showBanner(); });
 }
-function retrySoon(){
-  if (!P.code) return;
-  if (P.ever) showBanner();
-  clearTimeout(P.retryT);
-  P.retryT = setTimeout(() => { if (!P.conn || !P.conn.open) connect(); }, 2000);
-}
-function showBanner(){ if (!$('.banner')){ const b=document.createElement('div'); b.className='banner'; b.textContent='Связь потеряна, переподключаемся…'; document.body.appendChild(b); } }
+function showBanner(t){ let b=$('.banner'); if (!b){ b=document.createElement('div'); b.className='banner'; document.body.appendChild(b); } b.textContent = t || 'Связь потеряна, переподключаемся…'; }
 function hideBanner(){ const b=$('.banner'); if (b) b.remove(); }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState==='visible' && P.code && P.ever && (!P.conn || !P.conn.open)) connect();
+  if (document.visibilityState==='visible' && P.client && !P.client.connected){ try{ P.client.reconnect(); }catch(e){} }
 });
 function renderPlayer(){
   const s = P.state; if (!s) return;
@@ -717,7 +744,7 @@ function renderPlayer(){
         <button class="big alt" id="tsend" style="width:100%">Отправить</button></div>`);
     const send = () => {
       const v = $('#tans').value.trim(); if (!v) return;
-      try{ P.conn.send({type:'answer', qi:s.qi, text:v}); }catch(e){}
+      sendToHost({type:'answer', qi:s.qi, text:v});
       s.answered = 'done'; renderPlayer();
       if (navigator.vibrate) navigator.vibrate(30);
     };
@@ -750,7 +777,7 @@ function renderPlayer(){
     $('#oreset').onclick = () => { P.sel = []; draw(); };
     $('#osend').onclick = () => {
       if (P.sel.length !== s.items.length) return;
-      try{ P.conn.send({type:'answer', qi:s.qi, order:P.sel.slice()}); }catch(e){}
+      sendToHost({type:'answer', qi:s.qi, order:P.sel.slice()});
       s.answered = 'done'; renderPlayer();
       if (navigator.vibrate) navigator.vibrate(30);
     };
@@ -764,7 +791,7 @@ function renderPlayer(){
         <div class="pgrid">${s.opts.map(o=>`<button class="pbtn" data-j="${o.j}" style="background:${COLORS[o.j]}"><span class="shape">${SHAPES[o.j]}</span>${esc(o.t)}</button>`).join('')}</div>`);
       document.querySelectorAll('.pbtn').forEach(b => b.onclick = () => {
         const j = +b.dataset.j;
-        try{ P.conn.send({type:'answer', qi:s.qi, choice:j}); }catch(e){}
+        sendToHost({type:'answer', qi:s.qi, choice:j});
         s.answered = j; renderPlayer();
         if (navigator.vibrate) navigator.vibrate(30);
       });
